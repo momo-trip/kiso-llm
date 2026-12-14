@@ -4704,6 +4704,15 @@ async def _ask_agent(prompt: str, memory_type: str, iface: AgentInterface) -> Ag
             break
 
         except Exception as e:
+            # added
+            if getattr(e, "subtype", None) == "error_max_turns":
+                # Out of turns, not a broken run. This call ends here, and the next "continue" call goes on in the same session.
+                print(f"Agent reached the turn limit ({iface.max_turns} turns).", flush=True)
+                if iface.session_path and getattr(e, "session_id", None):
+                    write_file(iface.session_path, e.session_id)
+                break
+            # ended
+            
             if attempt == 2:
                 raise
             print(f"Agent query failed: {e}. Retrying in {delay}s...")
@@ -4807,6 +4816,12 @@ def update_claude_setting(api_key, llm_model, endpoint):
 """
 
 def update_claude_setting(llm_choice, api_key, llm_model, endpoint):
+    # Pipeline-only config directory (separate from ~/.claude, which VSCode's /login uses)
+    cfg_dir = os.path.expanduser("~/.claude-pipeline")
+    os.makedirs(cfg_dir, exist_ok=True)
+    # Applies only to this Python process and the claude CLI launched by the SDK
+    os.environ["CLAUDE_CONFIG_DIR"] = cfg_dir
+
     if llm_choice == "claude_azure":
         update_dict = {
             "ANTHROPIC_BASE_URL": f"{endpoint}/anthropic",
@@ -4827,12 +4842,12 @@ def update_claude_setting(llm_choice, api_key, llm_model, endpoint):
     # update_dict["ANTHROPIC_DEFAULT_SONNET_MODEL"] = llm_model
 
     update_json_secret(
-        "~/.claude/settings.json",
+        os.path.join(cfg_dir, "settings.json"),
         update_dict,
         remove_keys=["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"],
     )
     os.environ["IS_SANDBOX"] = "1"
-
+    
 
 def get_latest_claude_model(llm_choice):
 
